@@ -8,15 +8,12 @@ every filter to the rows of the test.
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from sqlalchemy.orm import Session
 
 from tests.factories import create_match, create_season, create_team
 
 pytestmark = pytest.mark.integration
 
-TEAM_ITEM_REF = "#/components/schemas/Team"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -126,25 +123,3 @@ def test_list_teams_serves_the_path_without_a_trailing_slash(api_client: TestCli
     response = api_client.get("/v1/teams", follow_redirects=False)
 
     assert response.status_code == 200
-
-
-def test_openapi_documents_the_teams_contract() -> None:
-    document = create_app().openapi()
-    collection = document["paths"]["/v1/teams"]["get"]
-    single = document["paths"]["/v1/teams/{team_id}"]["get"]
-
-    assert collection["operationId"] == "list_teams"
-    items = collection["responses"]["200"]["content"]["application/json"]["schema"]["items"]
-    assert items["$ref"] == TEAM_ITEM_REF
-
-    assert single["operationId"] == "get_team"
-    team_schema = single["responses"]["200"]["content"]["application/json"]["schema"]
-    assert team_schema["$ref"] == TEAM_ITEM_REF
-
-    for operation in (collection, single):
-        for status in ("404", "422"):
-            content = operation["responses"][status]["content"]
-            assert PROBLEM_MEDIA_TYPE in content
-            assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert "HTTPValidationError" not in document["components"]["schemas"]

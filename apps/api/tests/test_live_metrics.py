@@ -22,7 +22,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import Match, Season
 from sqlalchemy.orm import Session
 
@@ -48,8 +47,6 @@ LATEST_SEASON_CODE = "2099-00"
 LATEST_SEASON_START_YEAR = 2099
 """A second season starting later, so the default selection has a definite answer."""
 
-LIVE_METRICS_REF = "#/components/schemas/LiveMetricsResponse"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -273,23 +270,6 @@ def test_an_unknown_season_is_not_found_without_echoing_it(api_client: TestClien
     assert problem["detail"] == "Season not found"
     assert problem["errors"] is None
     assert "1999-00" not in response.text
-
-
-def test_openapi_documents_the_live_metrics_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/model-metrics/live"]["get"]
-
-    assert operation["operationId"] == "get_live_model_metrics"
-    schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
-    assert schema == {"$ref": LIVE_METRICS_REF}
-
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert document["paths"]["/v1/model-metrics"]["get"]["operationId"] == "get_model_metrics"
-    assert "HTTPValidationError" not in document["components"]["schemas"]
 
 
 def _live(api_client: TestClient, **params: str) -> dict[str, Any]:

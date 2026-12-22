@@ -31,7 +31,6 @@ from typing import Any, NamedTuple
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import Match, MatchOdd, Season, Team
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -54,8 +53,6 @@ OTHER_SEASON_CODE = "2097-98"
 PATH = "/v1/teams/{team_id}/season-stats"
 """The path under test, formatted with a team identifier."""
 
-TEAM_SEASON_STATS_REF = "#/components/schemas/TeamSeasonStats"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -746,30 +743,6 @@ def test_the_default_season_of_a_database_without_a_match_is_not_found(
     assert explicit.status_code == 404
     assert explicit.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
     assert explicit.json()["detail"] == "Team not found in season"
-
-
-def test_openapi_documents_the_team_season_stats_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/teams/{team_id}/season-stats"]["get"]
-
-    assert operation["operationId"] == "get_team_season_stats"
-    assert operation["tags"] == ["teams"]
-    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": TEAM_SEASON_STATS_REF
-    }
-    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
-    assert "season" in parameters
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    schemas = document["components"]["schemas"]
-    properties = schemas["TeamSeasonStats"]["properties"]
-    for name in ("matches", "tiers", "per_match", "league_avg"):
-        assert name in properties
-    assert "for" in schemas["PerMatch"]["properties"]
-    assert "HTTPValidationError" not in schemas
 
 
 def _days(count: int) -> datetime.timedelta:

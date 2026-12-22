@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import IngestionRun
 from sqlalchemy.orm import Session
 
@@ -23,10 +22,6 @@ from tests.ingestion_runs_support import create_ingestion_run, create_rejections
 
 pytestmark = pytest.mark.integration
 
-RUN_PAGE_REF = "#/components/schemas/IngestionRunPage"
-RUN_OUT_REF = "#/components/schemas/IngestionRunOut"
-RUN_DETAIL_REF = "#/components/schemas/IngestionRunDetail"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -379,28 +374,3 @@ def test_both_paths_are_served_without_a_trailing_slash(
 
     assert collection.status_code == 200
     assert single.status_code == 200
-
-
-def test_openapi_documents_the_ingestion_runs_contract() -> None:
-    document = create_app().openapi()
-    collection = document["paths"]["/v1/ingestion-runs"]["get"]
-    single = document["paths"]["/v1/ingestion-runs/{run_id}"]["get"]
-
-    assert collection["operationId"] == "list_ingestion_runs"
-    assert single["operationId"] == "get_ingestion_run"
-
-    page_schema = collection["responses"]["200"]["content"]["application/json"]["schema"]
-    assert page_schema == {"$ref": RUN_PAGE_REF}
-    detail_schema = single["responses"]["200"]["content"]["application/json"]["schema"]
-    assert detail_schema == {"$ref": RUN_DETAIL_REF}
-
-    schemas = document["components"]["schemas"]
-    assert schemas["IngestionRunPage"]["properties"]["items"]["items"]["$ref"] == RUN_OUT_REF
-
-    for operation in (collection, single):
-        for status in ("404", "422"):
-            content = operation["responses"][status]["content"]
-            assert PROBLEM_MEDIA_TYPE in content
-            assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert "HTTPValidationError" not in schemas

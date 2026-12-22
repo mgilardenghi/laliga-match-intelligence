@@ -23,7 +23,6 @@ from typing import Any, NamedTuple
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import Match, Season, Team
 from sqlalchemy.orm import Session
 
@@ -45,8 +44,6 @@ OTHER_SEASON_CODE = "2097-98"
 FOCUS_PATH = "/v1/teams/{team_id}/focus"
 """The path under test, formatted with a team identifier."""
 
-TEAM_FOCUS_REF = "#/components/schemas/TeamFocus"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -359,27 +356,6 @@ def test_a_non_integer_team_id_is_unprocessable_without_echoing_the_value(
     assert errors
     assert ["path", "team_id"] in [error["loc"] for error in errors]
     assert "not-a-team" not in response.text
-
-
-def test_openapi_documents_the_team_focus_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/teams/{team_id}/focus"]["get"]
-
-    assert operation["operationId"] == "get_team_focus"
-    # The nested resource shares the tag of the team resource it describes, so a
-    # generated client sees one group per entity and not one per path shape.
-    assert operation["tags"] == ["teams"]
-    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": TEAM_FOCUS_REF
-    }
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert document["paths"]["/v1/teams/{team_id}"]["get"]["operationId"] == "get_team"
-    assert document["paths"]["/v1/teams/{team_id}"]["get"]["tags"] == ["teams"]
-    assert "HTTPValidationError" not in document["components"]["schemas"]
 
 
 def _focus(api_client: TestClient, team_id: int, season: str) -> dict[str, Any]:

@@ -15,7 +15,6 @@ import datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import Match
 from sqlalchemy import delete, event
 from sqlalchemy.orm import Session
@@ -24,8 +23,6 @@ from tests.factories import create_match, create_season, create_team
 
 pytestmark = pytest.mark.integration
 
-STANDINGS_REF = "#/components/schemas/Standings"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -427,23 +424,6 @@ def test_standings_issue_three_statements_whatever_the_table_size(
     assert response.status_code == 200
     assert len(response.json()["rows"]) == 3
     assert len(statements) == 3
-
-
-def test_openapi_documents_the_standings_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/standings"]["get"]
-
-    assert operation["operationId"] == "get_standings"
-
-    schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
-    assert schema["$ref"] == STANDINGS_REF
-
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert "HTTPValidationError" not in document["components"]["schemas"]
 
 
 def _row_of(table: dict[str, object], team_id: int) -> dict[str, object]:

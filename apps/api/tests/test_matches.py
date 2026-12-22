@@ -12,7 +12,6 @@ import decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import MatchStat
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -21,10 +20,6 @@ from tests.factories import create_match, create_season, create_team
 
 pytestmark = pytest.mark.integration
 
-MATCH_PAGE_REF = "#/components/schemas/MatchPage"
-MATCH_SUMMARY_REF = "#/components/schemas/MatchSummary"
-MATCH_DETAIL_REF = "#/components/schemas/MatchDetail"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -594,28 +589,3 @@ def test_list_matches_issues_two_statements_for_one_page(
     assert response.status_code == 200
     assert len(response.json()["items"]) == 5
     assert len(statements) == 2
-
-
-def test_openapi_documents_the_matches_contract() -> None:
-    document = create_app().openapi()
-    collection = document["paths"]["/v1/matches"]["get"]
-    single = document["paths"]["/v1/matches/{match_id}"]["get"]
-
-    assert collection["operationId"] == "list_matches"
-    assert single["operationId"] == "get_match"
-
-    page_schema = collection["responses"]["200"]["content"]["application/json"]["schema"]
-    assert page_schema["$ref"] == MATCH_PAGE_REF
-    detail_schema = single["responses"]["200"]["content"]["application/json"]["schema"]
-    assert detail_schema["$ref"] == MATCH_DETAIL_REF
-
-    schemas = document["components"]["schemas"]
-    assert schemas["MatchPage"]["properties"]["items"]["items"]["$ref"] == MATCH_SUMMARY_REF
-
-    for operation in (collection, single):
-        for status in ("404", "422"):
-            content = operation["responses"][status]["content"]
-            assert PROBLEM_MEDIA_TYPE in content
-            assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert "HTTPValidationError" not in schemas

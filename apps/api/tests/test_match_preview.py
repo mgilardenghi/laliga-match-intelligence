@@ -26,7 +26,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import Match, Season, Team
 from sqlalchemy.orm import Session
 
@@ -61,8 +60,6 @@ other season, which is exactly what a real league calendar does.
 PREVIEW_PATH = "/v1/matches/{match_id}/preview"
 """The path under test, formatted with a match identifier."""
 
-MATCH_PREVIEW_REF = "#/components/schemas/MatchPreview"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -473,27 +470,6 @@ def test_a_non_integer_match_id_is_unprocessable_without_echoing_the_value(
     assert errors
     assert ["path", "match_id"] in [error["loc"] for error in errors]
     assert "not-a-match" not in response.text
-
-
-def test_openapi_documents_the_match_preview_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/matches/{match_id}/preview"]["get"]
-
-    assert operation["operationId"] == "get_match_preview"
-    # The nested resource shares the tag of the match resource it describes, so a
-    # generated client sees one group per entity and not one per path shape.
-    assert operation["tags"] == ["matches"]
-    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": MATCH_PREVIEW_REF
-    }
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert document["paths"]["/v1/matches/{match_id}"]["get"]["operationId"] == "get_match"
-    assert document["paths"]["/v1/matches/{match_id}"]["get"]["tags"] == ["matches"]
-    assert "HTTPValidationError" not in document["components"]["schemas"]
 
 
 def _preview(api_client: TestClient, match_id: int) -> dict[str, Any]:

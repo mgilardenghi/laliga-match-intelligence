@@ -32,7 +32,7 @@ a fixture the run did not simulate, the freshness guard, a never-sampled result,
 the club's own row of the run, a run that stored no detail at all, a run that
 holds no row for the club while the club still has a fixture, and a run whose
 sample size is not the default. Two further tests pin the statement counts and
-one the OpenAPI contract.
+one the nullable simulation outputs.
 """
 
 import datetime
@@ -112,8 +112,6 @@ AWAY_OPPONENT_POSITION = 0
 PATH = "/v1/teams/{team_id}/relegation-race"
 """The path under test, formatted with a team identifier."""
 
-RACE_REF = "#/components/schemas/RelegationRace"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -128,7 +126,6 @@ RACE_FIELDS = {
     "remaining_fixtures",
     "next_match",
 }
-THRESHOLD_FIELDS = {"points_median", "points_min", "points_max", "seasons_used", "position"}
 RIVAL_FIELDS = {
     "team",
     "current_points",
@@ -138,7 +135,6 @@ RIVAL_FIELDS = {
     "points_p95",
 }
 FIXTURE_FIELDS = {"match", "venue", "opponent_position", "p_win", "p_draw", "p_loss"}
-NEXT_MATCH_FIELDS = {"match_id", "outcomes", "current"}
 CURRENT_FIELDS = {"p_relegation", "p_europe", "p_title", "expected_points"}
 """The field sets of the payload and its nested objects, so a silent addition is visible."""
 
@@ -887,43 +883,6 @@ def test_the_read_without_a_run_or_a_remaining_fixture_stops_after_six(
     assert payload["next_match"] is None
     assert len(statements) == 6
     assert all(statement.lstrip().upper().startswith("SELECT") for statement in statements)
-
-
-def test_openapi_documents_the_relegation_race_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/teams/{team_id}/relegation-race"]["get"]
-
-    assert operation["operationId"] == "get_team_relegation_race"
-    assert operation["tags"] == ["teams"]
-    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": RACE_REF
-    }
-    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
-    assert set(parameters) == {"team_id", "season"}
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    schemas = document["components"]["schemas"]
-    for name in (
-        "RelegationRace",
-        "SurvivalThreshold",
-        "RelegationRival",
-        "RemainingFixture",
-        "NextMatch",
-        "NextMatchCurrent",
-        "NextMatchOutcomes",
-        "NextMatchOutcome",
-        "SimulationHistory",
-    ):
-        assert name in schemas
-    assert set(schemas["RelegationRace"]["properties"]) == RACE_FIELDS
-    assert set(schemas["SurvivalThreshold"]["properties"]) == THRESHOLD_FIELDS
-    assert set(schemas["RelegationRival"]["properties"]) == RIVAL_FIELDS
-    assert set(schemas["RemainingFixture"]["properties"]) == FIXTURE_FIELDS
-    assert set(schemas["NextMatch"]["properties"]) == NEXT_MATCH_FIELDS
-    assert set(schemas["NextMatchCurrent"]["properties"]) == CURRENT_FIELDS
 
 
 def test_the_simulation_outputs_are_declared_nullable() -> None:

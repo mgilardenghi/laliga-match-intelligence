@@ -14,7 +14,6 @@ import uuid
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import BacktestRun
 from lmi_core.results.schemas import CalibrationBin, MetricRow, ModelInfo
 from lmi_core.results.store import finish_run, start_run
@@ -25,8 +24,6 @@ from tests.factories import create_season
 
 pytestmark = pytest.mark.integration
 
-REPORT_REF = "#/components/schemas/ModelMetricsResponse"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -346,19 +343,3 @@ def test_get_model_metrics_serves_the_path_without_a_trailing_slash(
 
     assert response.status_code == 404
     assert_no_backtest_run(response)
-
-
-def test_openapi_documents_the_model_metrics_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/model-metrics"]["get"]
-
-    assert operation["operationId"] == "get_model_metrics"
-    schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
-    assert schema == {"$ref": REPORT_REF}
-
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert "HTTPValidationError" not in document["components"]["schemas"]

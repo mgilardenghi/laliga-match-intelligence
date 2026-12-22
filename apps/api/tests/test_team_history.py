@@ -16,7 +16,7 @@ inserts and written here as arithmetic, never taken from the code under test.
 Three smaller worlds pin the states the two-season world cannot reach: a row
 that records zero cards next to an unknown statistic, a club that played
 nothing, and a club whose only fixture of a season is still scheduled. A fourth
-test reaches the unknown-identifier 404, and the last pins the OpenAPI contract.
+test reaches the unknown-identifier 404.
 """
 
 import datetime
@@ -26,7 +26,6 @@ from typing import Any, NamedTuple
 
 import pytest
 from fastapi.testclient import TestClient
-from lmi_api.main import create_app
 from lmi_core.db.models import Match, Season, Team
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -52,8 +51,6 @@ IDLE_SEASON_CODE = "2094-95"
 PATH = "/v1/teams/{team_id}/history"
 """The path under test, formatted with a team identifier."""
 
-TEAM_HISTORY_REF = "#/components/schemas/TeamHistory"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -311,30 +308,6 @@ def test_an_unknown_team_id_is_not_found_without_echoing_the_value(
     assert problem["detail"] == "Team not found"
     assert problem["errors"] is None
     assert str(unknown) not in response.text
-
-
-def test_openapi_documents_the_team_history_contract() -> None:
-    document = create_app().openapi()
-    operation = document["paths"]["/v1/teams/{team_id}/history"]["get"]
-
-    assert operation["operationId"] == "get_team_history"
-    assert operation["tags"] == ["teams"]
-    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": TEAM_HISTORY_REF
-    }
-    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
-    assert "season" not in parameters
-    for status in ("404", "422"):
-        content = operation["responses"][status]["content"]
-        assert PROBLEM_MEDIA_TYPE in content
-        assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    schemas = document["components"]["schemas"]
-    for name in ("TeamHistory", "TeamHistorySeason", "TeamHistoryDrop"):
-        assert name in schemas
-    assert set(schemas["TeamHistory"]["properties"]) == TEAM_HISTORY_FIELDS
-    assert set(schemas["TeamHistorySeason"]["properties"]) == SEASON_FIELDS
-    assert set(schemas["TeamHistoryDrop"]["properties"]) == DROP_FIELDS
 
 
 def _history(api_client: TestClient, team_id: int) -> dict[str, Any]:

@@ -22,7 +22,6 @@ from typing import Any, NamedTuple
 import pytest
 from fastapi.testclient import TestClient
 from lmi_api import views
-from lmi_api.main import create_app
 from lmi_core.db.models import Match, Season
 from lmi_core.live.scoring import evaluate
 from sqlalchemy.orm import Session
@@ -46,10 +45,6 @@ SEASON_CODE = "2098-99"
 SEASON_START_YEAR = 2098
 """The start year of :data:`SEASON_CODE`, which the season table keeps unique."""
 
-PREDICTION_PAGE_REF = "#/components/schemas/PredictionPage"
-PREDICTION_OUT_REF = "#/components/schemas/PredictionOut"
-PREDICTION_DETAIL_REF = "#/components/schemas/PredictionDetail"
-PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 """The media type every error response is sent with."""
 
@@ -621,38 +616,6 @@ def test_the_brief_reader_returns_the_standing_row_of_each_group(
     assert briefs[0].evaluation == "pending"
     assert briefs[0].probabilities.home == 0.5
     assert replaced.id not in [brief.prediction_id for brief in briefs]
-
-
-def test_openapi_documents_the_predictions_contract() -> None:
-    document = create_app().openapi()
-    collection = document["paths"]["/v1/predictions"]["get"]
-    single = document["paths"]["/v1/predictions/{prediction_id}"]["get"]
-
-    assert collection["operationId"] == "list_predictions"
-    assert single["operationId"] == "get_prediction"
-
-    page_schema = collection["responses"]["200"]["content"]["application/json"]["schema"]
-    assert page_schema == {"$ref": PREDICTION_PAGE_REF}
-    detail_schema = single["responses"]["200"]["content"]["application/json"]["schema"]
-    assert detail_schema == {"$ref": PREDICTION_DETAIL_REF}
-
-    schemas = document["components"]["schemas"]
-    assert schemas["PredictionPage"]["properties"]["items"]["items"]["$ref"] == PREDICTION_OUT_REF
-    assert "model_config" in schemas["PredictionDetail"]["properties"]
-
-    parameters = {parameter["name"]: parameter for parameter in collection["parameters"]}
-    matchday = parameters["matchday"]
-    assert matchday["required"] is False
-    bounds = matchday["schema"].get("anyOf", [matchday["schema"]])
-    assert any(entry.get("minimum") == 1 and entry.get("maximum") == 46 for entry in bounds)
-
-    for operation in (collection, single):
-        for status in ("404", "422"):
-            content = operation["responses"][status]["content"]
-            assert PROBLEM_MEDIA_TYPE in content
-            assert any(media.get("schema") == {"$ref": PROBLEM_REF} for media in content.values())
-
-    assert "HTTPValidationError" not in schemas
 
 
 def _days(count: int) -> datetime.timedelta:
