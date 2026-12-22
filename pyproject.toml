@@ -34,10 +34,10 @@ testpaths = ["apps/api/tests", "apps/worker/tests", "packages/core/tests"]
 # unit and integration runs never collect them. The e2e targets override this
 # with `-o addopts=""`.
 addopts = "--ignore=e2e"
-# Integration tests need a live PostgreSQL. They are opt-in: `make test` and the
-# unit step in CI select `-m "not integration"`.
+# Integration tests need a live PostgreSQL. They are opt-in: `make test`
+# selects `-m "not integration"`.
 markers = [
     "integration: needs a live PostgreSQL (run with `make test-integration`)",
-    "empty: browser test on the throwaway stack with no data (the CI tier)",
-    "loaded: browser test on the throwaway stack with ingested data (local tier)",
+    "empty: browser test on the throwaway stack with no data",
+    "loaded: browser test on the throwaway stack with ingested data",
 ]

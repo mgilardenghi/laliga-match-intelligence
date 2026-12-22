@@ -48,8 +48,8 @@ make e2e
 - Stored live predictions are immutable.
 - The dashboard reads only the API. Only the API and the worker access the database.
 - Schema changes go through a new Alembic migration; never edit an applied one.
-- State the reason for any new dependency in the pull request.
-- Work on a branch and open a pull request; never push to `main`.
+- State the reason for any new dependency in the commit message.
+- Work on a branch and push it straight to `main`, with no pull request. A `pre-push` hook on the maintainer's machine runs every control in `push-check.json` on the pushed commit and refuses the push when one fails; no GitHub workflow repeats them.
 - Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`).
 
 ## Done means
@@ -57,4 +57,5 @@ make e2e
 - `make lint`, `make test` and `make test-integration` pass.
 - New behavior was checked by running the app, not only by unit tests.
 - Docs are updated when behavior or commands change.
-- The pull request lists what was verified and how.
+- `make e2e` passes when the change touches the stack or a page; it is not part of the push.
+- The commit message says what was verified and how.

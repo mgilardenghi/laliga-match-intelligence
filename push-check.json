@@ -1,0 +1,16 @@
+{
+  "steps": {
+    "lock": { "run": "uv lock --check" },
+    "install-python": { "run": "uv sync --all-packages --locked" },
+    "install-web": { "run": "pnpm install --frozen-lockfile" },
+    "lint": { "run": "uv run --no-sync ruff check .", "after": ["install-python"] },
+    "format": { "run": "uv run --no-sync ruff format --check .", "after": ["install-python"] },
+    "types": { "run": "uv run --no-sync mypy apps/api apps/worker packages", "after": ["install-python"] },
+    "unit": { "run": "uv run --no-sync pytest -m \"not integration\"", "after": ["install-python"] },
+    "integration": { "run": "make test-integration", "after": ["install-python"] },
+    "web-lint": { "run": "pnpm --filter web lint", "after": ["install-web"] },
+    "web-types": { "run": "pnpm --filter web typecheck", "after": ["install-web"] },
+    "web-build": { "run": "pnpm --filter web build", "after": ["install-web"] },
+    "api-client": { "run": "make api-client-check", "after": ["install-python", "web-lint", "web-types", "web-build"] }
+  }
+}

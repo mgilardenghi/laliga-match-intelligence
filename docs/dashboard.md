@@ -182,7 +182,7 @@ The suite lives in `e2e/` and runs with Playwright through
 3. On a bare Linux or WSL machine the browser also needs system libraries
    (for example `libnspr4` and `libnss3`). Install them once with
    `uv run --group e2e playwright install-deps chromium`, which asks for
-   administrator rights. CI installs its own browser and needs nothing from you.
+   administrator rights.
 
 The `E2E_PROJECT`, `E2E_API_PORT` and `E2E_WEB_PORT` overrides are checked by
 `make e2e-guard` before any Docker command, and the checks are tested. The guard
@@ -191,8 +191,8 @@ sanitize a value that Make itself would expand (such as `$(shell ...)`): that
 value comes from your own environment or command line, which already runs code as
 you.
 
-There are two tiers. `empty` runs against a stack with no data and is the only
-tier CI runs. `loaded` runs against real ingested data and is local only.
+There are two tiers. `empty` runs against a stack with no data. `loaded` runs
+against real ingested data.
 
 The throwaway stack is its own Compose project on its own ports, so it never
 touches the user's `lmi` stack.
@@ -211,6 +211,6 @@ to the dashboard.
 ## Contract drift
 
 `make api-client-check` regenerates the client and fails when the committed
-snapshot differs from the regenerated one. The `api-client` CI job runs it on
-every pull request, so an API change and a stale client cannot be merged
+snapshot differs from the regenerated one. It is one of the controls in
+`push-check.json`, so an API change and a stale client cannot reach `main`
 together.

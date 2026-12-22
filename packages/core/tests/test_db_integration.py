@@ -1,11 +1,9 @@
 """Integration tests for the schema, the migration and the seed.
 
-These tests need a live PostgreSQL and are opt-in. ``make test`` and the unit
-step in CI select ``-m "not integration"``, which skips every test in this
-module; ``make test-integration`` starts a throwaway database on a free host
-port, exports the ``POSTGRES_*`` variables and runs
-``pytest -m integration``. CI runs the same selection against its service
-database.
+These tests need a live PostgreSQL and are opt-in. ``make test`` selects
+``-m "not integration"``, which skips every test in this module;
+``make test-integration`` starts a throwaway database on a free host port,
+exports the ``POSTGRES_*`` variables and runs ``pytest -m integration``.
 
 The tests of the command drive ``python -m lmi_core.db migrate`` in a
 subprocess, so they cover the migration, the seed and the exit code that gates
@@ -24,7 +22,7 @@ an assertion message renders the command output with URL credentials redacted.
 Both fixtures refuse an environment that is not explicitly disposable, because
 they destroy the database they connect to: see
 :func:`lmi_core.db.testing.require_disposable_database`. ``make test-integration``
-and the CI integration step set the opt-in for their throwaway database.
+sets the opt-in for its throwaway database.
 """
 
 import os
