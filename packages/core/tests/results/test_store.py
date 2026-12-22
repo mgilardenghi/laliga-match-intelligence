@@ -5,25 +5,22 @@ and ``make test-integration`` starts a throwaway container. The fixture fails
 rather than skips when the environment is not a disposable database, because a
 missing database is a configuration error, not a missing capability.
 
-Every test starts from an empty ``public`` schema upgraded to the head revision
-and seeded, so the 26 seasons exist and the tests are independent of each other.
+Every test starts from a fresh database at the head revision, seeded, so the 26
+seasons exist and the tests are independent of each other.
 The store round trip is observed through the database, not through the session
 that wrote it: each call gets its own session.
 """
 
 import importlib.metadata
-import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import pytest
 from lmi_core.config import Settings
-from lmi_core.db.alembic_support import upgrade_to_head
 from lmi_core.db.models import BacktestCalibration, BacktestMetric, BacktestRun
-from lmi_core.db.seed import seed
-from lmi_core.db.session import make_engine, session_factory
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.session import session_factory
+from lmi_core.db.testing import fresh_database
 from lmi_core.results.schemas import (
     CalibrationBin,
     MetricRow,
@@ -39,15 +36,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 pytestmark = pytest.mark.integration
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 SEED = 42
 FROM_YEAR = 2007
@@ -85,38 +73,9 @@ class Database:
 
 @pytest.fixture
 def database() -> Iterator[Database]:
-    """Yield an engine over an empty schema at the head revision, seeded.
-
-    Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one
-            of the ``POSTGRES_*`` variables is missing. The message names the
-            variable to set and never a value.
-    """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
-    engine = make_engine(settings)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
-            connection.execute(text("CREATE SCHEMA public"))
-        upgrade_to_head(settings)
-        seed(engine)
-        yield Database(engine=engine, settings=settings)
-    finally:
-        engine.dispose()
+    """Yield a fresh database at the head revision, seeded."""
+    with fresh_database(seeded=True) as fresh:
+        yield Database(engine=fresh.engine, settings=fresh.settings)
 
 
 def make_metric(

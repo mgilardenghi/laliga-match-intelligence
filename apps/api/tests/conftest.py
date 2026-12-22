@@ -10,86 +10,37 @@ therefore runs the whole unit suite with no PostgreSQL reachable, and a
 collection error there means a fixture connected too early.
 
 The second is that a test needing a live PostgreSQL states its requirements
-instead of degrading. ``api_engine`` first calls
-:func:`lmi_core.db.testing.require_disposable_database` and fails with the
-refusal when the environment is not explicitly disposable, then fails naming
-the unset ``POSTGRES_*`` variable. It never skips: an integration run without a
-database is a configuration error, and a silent skip would report a green suite
-that proved nothing.
+instead of degrading. ``api_engine`` gets its database from
+:func:`lmi_core.db.testing.fresh_database`, which raises when the environment is
+not explicitly disposable or a ``POSTGRES_*`` variable is unset. It never skips:
+an integration run without a database is a configuration error, and a silent skip
+would report a green suite that proved nothing.
 
 The database-backed fixtures keep every test inside one transaction that is
 always rolled back, so a test sees only its own rows even though the suite
-shares one database with the seeded seasons and the ingested matches.
+shares one database.
 """
 
-import os
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 from lmi_api.db import get_session
 from lmi_api.main import create_app
-from lmi_core.config import Settings
-from lmi_core.db.alembic_support import upgrade_to_head
-from lmi_core.db.session import make_engine
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.testing import fresh_database
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the database-backed fixtures require; a missing one is a hard failure."""
 
 
 @pytest.fixture(scope="session")
 def api_engine() -> Iterator[Engine]:
-    """Yield an engine for the disposable database, migrated to head.
+    """Yield an engine for a fresh database, migrated to head and not seeded.
 
-    The migration runs here, unconditionally, on every run. It is idempotent, so
-    repeating it costs nothing, and it is what lets these tests run first
-    against a freshly created server, the CI case: the throwaway container is
-    empty, and the schema the routes select from has to exist before the first
-    request. The migration is not owned by this fixture; the fixture only
-    guarantees the schema is at head.
-
-    This fixture adds no destructive guard of its own, and it must not need one:
-    it never drops a schema, truncates a table or rewrites a stored row, so the
-    destructive-test check belongs to the fixture that does. The call to
-    :func:`~lmi_core.db.testing.require_disposable_database` is still made,
-    because the suite shares one database and a run pointed at a real one must
-    fail here, before the transaction fixture connects to it.
-
-    Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one
-            of the ``POSTGRES_*`` variables is unset. The test is not skipped:
-            the message names the variable to set.
+    The database is recreated once per session, so what a test sees does not
+    depend on what the server already held.
     """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the API integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
-    upgrade_to_head(settings)
-    engine = make_engine(settings)
-    try:
-        yield engine
-    finally:
-        engine.dispose()
+    with fresh_database(seeded=False) as fresh:
+        yield fresh.engine
 
 
 @pytest.fixture

@@ -11,6 +11,7 @@ the bookkeeping or the report rather than at the tie-break chain.
 import dataclasses
 import datetime
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 import pytest
@@ -650,6 +651,22 @@ def test_a_conditioned_call_reproduces_the_plain_rows_bit_for_bit() -> None:
                 assert np.array_equal(left_value, right_value), field.name
             else:
                 assert left_value == right_value, field.name
+
+
+def test_a_conditioned_call_replays_no_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Playing the runs is nearly the whole cost of a simulation, so the counting
+    # must read the arrays they left and never build a table again.
+    tables = 0
+
+    def counting_standings(*args: Any, **kwargs: Any) -> Any:
+        nonlocal tables
+        tables += 1
+        return compute_standings(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "compute_standings", counting_standings)
+    run_conditioned(all_teams_next_fixture(ROUND_ROBIN, tuple(TEAMS)), n_runs=50, seed=11)
+
+    assert tables == 50
 
 
 def test_each_outcome_row_reconciles_with_its_team_row() -> None:

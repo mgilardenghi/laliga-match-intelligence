@@ -11,9 +11,10 @@ the status report itself: the prefix of every line, and a digest that follows a
 change of the matches, the statistics and the odds.
 
 The tests need a live PostgreSQL and are opt-in through ``-m integration``. The
-``migrated_engine`` fixture drops and recreates the public schema, so it refuses
-a database that is not explicitly disposable and fails instead of skipping when
-the ``POSTGRES_*`` variables are unset.
+``migrated_engine`` fixture drops the configured database and copies it from a
+migrated and seeded template, so it refuses a database that is not explicitly
+disposable and fails instead of skipping when the ``POSTGRES_*`` variables are
+unset.
 """
 
 from __future__ import annotations

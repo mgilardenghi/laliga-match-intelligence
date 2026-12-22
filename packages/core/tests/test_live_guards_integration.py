@@ -22,34 +22,21 @@ not a missing capability. There is no shared ``conftest.py`` in this package, so
 the fixture lives here.
 """
 
-import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import cast
 
-import alembic.command
 import pytest
 from lmi_core.clock import kickoff_boundary
 from lmi_core.config import Settings
-from lmi_core.db.alembic_support import alembic_config
-from lmi_core.db.session import make_engine
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.testing import fresh_database
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 pytestmark = pytest.mark.integration
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 _INSERT_SEASON = """
 INSERT INTO seasons (code, start_year, fd_code) VALUES ('2024-25', 2024, '2024-2025')
@@ -141,38 +128,9 @@ class StoredPrediction:
 
 @pytest.fixture
 def database() -> Iterator[Database]:
-    """Yield a migrated database with one season and two teams.
-
-    Every test starts from ``DROP SCHEMA public CASCADE`` plus ``CREATE SCHEMA
-    public`` and then upgrades to ``head``, so the tests do not depend on each
-    other or on their order.
-
-    Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one of
-            the ``POSTGRES_*`` variables is missing. The message names the
-            variable to set and never a value.
-    """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
-    engine = make_engine(settings)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
-            connection.execute(text("CREATE SCHEMA public"))
-        alembic.command.upgrade(alembic_config(settings), "head")
+    """Yield a fresh migrated database with one season and two teams."""
+    with fresh_database(seeded=False) as fresh:
+        engine = fresh.engine
         with engine.begin() as connection:
             season_id = int(connection.execute(text(_INSERT_SEASON)).scalar_one())
             home_team_id = int(
@@ -183,13 +141,11 @@ def database() -> Iterator[Database]:
             )
         yield Database(
             engine=engine,
-            settings=settings,
+            settings=fresh.settings,
             season_id=season_id,
             home_team_id=home_team_id,
             away_team_id=away_team_id,
         )
-    finally:
-        engine.dispose()
 
 
 def _madrid_dates(engine: Engine) -> tuple[date, date, date]:

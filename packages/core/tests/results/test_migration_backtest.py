@@ -14,7 +14,6 @@ missing capability. There is no shared ``conftest.py`` in this package, so the
 fixture lives here.
 """
 
-import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -22,27 +21,17 @@ import alembic.command
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from alembic.script import ScriptDirectory
 from lmi_core.config import Settings
 from lmi_core.db import models  # noqa: F401  (registers the tables on Base.metadata)
-from lmi_core.db.alembic_support import MIGRATIONS_DIR, alembic_config
+from lmi_core.db.alembic_support import alembic_config
 from lmi_core.db.base import Base
 from lmi_core.db.session import make_engine
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.testing import FreshDatabase, disposable_settings, fresh_database
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.integration
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 TABLES_0001 = frozenset(
     {
@@ -106,25 +95,9 @@ def database() -> Iterator[Database]:
     public``, so the tests do not depend on each other or on their order.
 
     Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one of
-            the ``POSTGRES_*`` variables is missing. The message names the
-            variable to set and never a value.
+        RuntimeError: see :func:`lmi_core.db.testing.disposable_settings`.
     """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
+    settings = disposable_settings()
     engine = make_engine(settings)
     try:
         with engine.begin() as connection:
@@ -133,6 +106,13 @@ def database() -> Iterator[Database]:
         yield Database(engine=engine, settings=settings)
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def head_database() -> Iterator[FreshDatabase]:
+    """Yield a fresh database migrated to head."""
+    with fresh_database(seeded=False) as fresh:
+        yield fresh
 
 
 def upgrade(database: Database, revision: str) -> None:
@@ -268,10 +248,6 @@ def test_upgrade_creates_the_backtest_tables_and_downgrade_restores_0001(
     assert table_names(database.engine) == TABLES_0001 | {"alembic_version"}
 
 
-def test_the_migration_chain_has_exactly_one_head() -> None:
-    assert ScriptDirectory(str(MIGRATIONS_DIR)).get_heads() == ["0004"]
-
-
 @dataclass(frozen=True)
 class CheckViolation:
     """One row that must be rejected by exactly one named CHECK constraint."""
@@ -357,12 +333,13 @@ CHECK_VIOLATIONS = [
 
 
 @pytest.mark.parametrize("violation", CHECK_VIOLATIONS)
-def test_check_constraints_reject_bad_rows(database: Database, violation: CheckViolation) -> None:
-    upgrade(database, "head")
-    insert_run(database.engine)
-    season_id = insert_season(database.engine)
+def test_check_constraints_reject_bad_rows(
+    head_database: FreshDatabase, violation: CheckViolation
+) -> None:
+    insert_run(head_database.engine)
+    season_id = insert_season(head_database.engine)
 
-    with pytest.raises(IntegrityError) as rejected, database.engine.begin() as connection:
+    with pytest.raises(IntegrityError) as rejected, head_database.engine.begin() as connection:
         connection.execute(
             text(violation.statement),
             {"run_id": _RUN_ID, "season_id": season_id},
@@ -372,34 +349,34 @@ def test_check_constraints_reject_bad_rows(database: Database, violation: CheckV
 
 
 def test_partial_unique_indexes_reject_duplicates_and_accept_both_rows(
-    database: Database,
+    head_database: FreshDatabase,
 ) -> None:
-    upgrade(database, "head")
-    insert_run(database.engine)
-    season_id = insert_season(database.engine)
+    insert_run(head_database.engine)
+    season_id = insert_season(head_database.engine)
 
-    with database.engine.begin() as connection:
+    with head_database.engine.begin() as connection:
         connection.execute(text(_INSERT_SEASON_METRIC), {"run_id": _RUN_ID, "season_id": season_id})
         connection.execute(text(_INSERT_OVERALL_METRIC), {"run_id": _RUN_ID})
 
-    with database.engine.connect() as connection:
+    with head_database.engine.connect() as connection:
         stored = connection.execute(text("SELECT count(*) FROM backtest_metrics")).scalar_one()
     assert stored == 2
 
-    with pytest.raises(IntegrityError) as rejected, database.engine.begin() as connection:
+    with pytest.raises(IntegrityError) as rejected, head_database.engine.begin() as connection:
         connection.execute(text(_INSERT_OVERALL_METRIC), {"run_id": _RUN_ID})
     assert "ux_backtest_metrics_overall" in str(rejected.value)
 
-    with pytest.raises(IntegrityError) as rejected, database.engine.begin() as connection:
+    with pytest.raises(IntegrityError) as rejected, head_database.engine.begin() as connection:
         connection.execute(text(_INSERT_SEASON_METRIC), {"run_id": _RUN_ID, "season_id": season_id})
     assert "ux_backtest_metrics_season" in str(rejected.value)
 
 
-def test_calibration_unique_constraint_rejects_a_duplicate_bin(database: Database) -> None:
-    upgrade(database, "head")
-    insert_run(database.engine)
+def test_calibration_unique_constraint_rejects_a_duplicate_bin(
+    head_database: FreshDatabase,
+) -> None:
+    insert_run(head_database.engine)
 
-    with database.engine.begin() as connection:
+    with head_database.engine.begin() as connection:
         connection.execute(
             text(
                 "INSERT INTO backtest_calibration "
@@ -410,7 +387,7 @@ def test_calibration_unique_constraint_rejects_a_duplicate_bin(database: Databas
             {"run_id": _RUN_ID},
         )
 
-    with pytest.raises(IntegrityError) as rejected, database.engine.begin() as connection:
+    with pytest.raises(IntegrityError) as rejected, head_database.engine.begin() as connection:
         connection.execute(
             text(
                 "INSERT INTO backtest_calibration "
@@ -423,10 +400,8 @@ def test_calibration_unique_constraint_rejects_a_duplicate_bin(database: Databas
     assert "uq_backtest_calibration_run_id_model_outcome_bin_index" in str(rejected.value)
 
 
-def test_orm_metadata_matches_the_migrated_schema(database: Database) -> None:
-    upgrade(database, "head")
-
-    with database.engine.connect() as connection:
+def test_orm_metadata_matches_the_migrated_schema(head_database: FreshDatabase) -> None:
+    with head_database.engine.connect() as connection:
         context = MigrationContext.configure(connection)
         differences = compare_metadata(context, Base.metadata)
 

@@ -5,11 +5,8 @@ COMPOSE := docker compose
 
 .PHONY: help setup up down logs ps ingest ingest-deps ingest-backfill backtest predict simulate scheduler e2e e2e-guard e2e-data e2e-data-load e2e-loaded e2e-down lint test test-integration build api-client api-client-check clean
 
-# Throwaway database for the integration tests. Same image as Compose, a host
-# port that is unlikely to collide, and placeholder credentials only.
-TEST_DB := lmi-test-db
+# Throwaway database for the integration tests. Same image as Compose.
 TEST_DB_IMAGE := postgres:18.7-alpine
-TEST_DB_PORT := 55432
 
 # Browser-test stack: its own Compose project and its own published ports, so it
 # never touches the developer's `lmi` stack.
@@ -195,22 +192,9 @@ test: ## Run the Python unit test suite (no database needed)
 	uv run pytest -m "not integration"
 
 test-integration: ## Run the integration tests against a throwaway PostgreSQL container
-	# The container is disposable: placeholder credentials, a dedicated port, and
-	# it is always removed, including when pytest fails.
-	@docker rm -fv $(TEST_DB) >/dev/null 2>&1 || true
-	docker run -d --name $(TEST_DB) -p $(TEST_DB_PORT):5432 \
-		--tmpfs /var/lib/postgresql \
-		-e POSTGRES_USER=lmi -e POSTGRES_DB=lmi -e POSTGRES_PASSWORD=placeholder \
-		$(TEST_DB_IMAGE)
-	@for attempt in $$(seq 1 60); do \
-		if docker exec $(TEST_DB) pg_isready -q -h 127.0.0.1 -U lmi -d lmi 2>/dev/null; then exit 0; fi; \
-		sleep 1; \
-	done; \
-	echo "the test database did not become ready" >&2; docker rm -fv $(TEST_DB) >/dev/null; exit 1
-	@LMI_ALLOW_DESTRUCTIVE_TESTS=1 POSTGRES_HOST=localhost POSTGRES_PORT=$(TEST_DB_PORT) POSTGRES_USER=lmi \
-		POSTGRES_PASSWORD=placeholder POSTGRES_DB=lmi \
-		uv run pytest -m integration; \
-		status=$$?; docker rm -fv $(TEST_DB) >/dev/null 2>&1; exit $$status
+	# The container is disposable: placeholder credentials, a free port, and
+	# it is always removed, including when a suite fails.
+	@TEST_DB_IMAGE=$(TEST_DB_IMAGE) bash scripts/test_integration.sh
 
 build: ## Build the web application and every Docker image
 	pnpm --filter web build
@@ -226,4 +210,4 @@ api-client-check: ## Fail when the committed API client no longer matches the AP
 
 clean: ## Stop the stack and delete its volumes (project lmi only)
 	$(COMPOSE) down -v
-	@docker rm -fv $(TEST_DB) >/dev/null 2>&1 || true
+	@docker ps -aq --filter label=lmi-test-db | xargs -r docker rm -fv >/dev/null 2>&1 || true

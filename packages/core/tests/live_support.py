@@ -1,8 +1,8 @@
 """Support for the live-prediction tests: a throwaway database and raw inserts.
 
 The integration fixture mirrors the one in ``test_live_guards_integration.py``:
-it refuses a non-disposable database, drops and recreates ``public``, migrates
-to ``head`` and seeds one synthetic season with two synthetic teams. There is no
+it takes a fresh migrated database and stores one synthetic season with two
+synthetic teams. There is no
 ``conftest.py`` in this package on purpose, so the fixture lives here and the
 test modules import it explicitly with ``from live_support import database``.
 
@@ -10,30 +10,17 @@ Every row a test stores is synthetic: team names, dates, odds and scorelines are
 placeholders, and no real club, league or bookmaker data appears.
 """
 
-import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import cast
 
-import alembic.command
 import pytest
 from lmi_core.config import Settings
-from lmi_core.db.alembic_support import alembic_config
-from lmi_core.db.session import make_engine
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.testing import fresh_database
 from lmi_core.live.predict import ModelCounts, PredictedRow, PredictionBatch
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 _INSERT_SEASON = """
 INSERT INTO seasons (code, start_year, fd_code) VALUES ('2024-25', 2024, '2024-2025')
@@ -87,33 +74,9 @@ class Database:
 
 @pytest.fixture
 def database() -> Iterator[Database]:
-    """Yield a migrated database with one season and two synthetic teams.
-
-    Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one
-            of the ``POSTGRES_*`` variables is missing.
-    """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
-    engine = make_engine(settings)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
-            connection.execute(text("CREATE SCHEMA public"))
-        alembic.command.upgrade(alembic_config(settings), "head")
+    """Yield a migrated database with one season and two synthetic teams."""
+    with fresh_database(seeded=False) as fresh:
+        engine = fresh.engine
         with engine.begin() as connection:
             season_id = int(connection.execute(text(_INSERT_SEASON)).scalar_one())
             home_team_id = int(
@@ -124,13 +87,11 @@ def database() -> Iterator[Database]:
             )
         yield Database(
             engine=engine,
-            settings=settings,
+            settings=fresh.settings,
             season_id=season_id,
             home_team_id=home_team_id,
             away_team_id=away_team_id,
         )
-    finally:
-        engine.dispose()
 
 
 def store_team(engine: Engine, name: str) -> int:

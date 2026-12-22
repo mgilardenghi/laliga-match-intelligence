@@ -19,31 +19,20 @@ not a missing capability. There is no shared ``conftest.py`` in this package, so
 the fixture lives here.
 """
 
-import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import alembic.command
 import pytest
-from alembic.script import ScriptDirectory
 from lmi_core.config import Settings
-from lmi_core.db.alembic_support import MIGRATIONS_DIR, alembic_config
+from lmi_core.db.alembic_support import alembic_config
 from lmi_core.db.session import make_engine
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.testing import disposable_settings
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.integration
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 LIVE_TABLES = frozenset(
     {"prediction_runs", "predictions", "simulation_runs", "simulation_team_results"}
@@ -88,25 +77,9 @@ def database() -> Iterator[Database]:
     public``, so the tests do not depend on each other or on their order.
 
     Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one of
-            the ``POSTGRES_*`` variables is missing. The message names the
-            variable to set and never a value.
+        RuntimeError: see :func:`lmi_core.db.testing.disposable_settings`.
     """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
+    settings = disposable_settings()
     engine = make_engine(settings)
     try:
         with engine.begin() as connection:
@@ -472,7 +445,3 @@ def test_upgrade_downgrade_upgrade_on_an_empty_database_succeeds(database: Datab
     upgrade(database, "0003")
 
     assert table_names(database.engine) >= LIVE_TABLES
-
-
-def test_the_migration_chain_has_exactly_one_head() -> None:
-    assert ScriptDirectory(str(MIGRATIONS_DIR)).get_heads() == ["0004"]

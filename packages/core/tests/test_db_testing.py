@@ -2,8 +2,14 @@
 
 import os
 
+import psycopg
 import pytest
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.testing import (
+    LIBPQ_REDIRECT_VARIABLES,
+    POSTGRES_ENVIRONMENT_VARIABLES,
+    fresh_database,
+    require_disposable_database,
+)
 
 _DATABASE_URL = (
     "postgresql://sentinel_user:sentinel_password@sentinel-host.invalid:5432/sentinel_db"
@@ -129,12 +135,74 @@ def test_require_disposable_database_refuses_two_spellings_at_once(
     assert_url_refusal(str(refused.value))
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "refusal"),
+    [
+        ("LMI_ALLOW_DESTRUCTIVE_TESTS", None, "LMI_ALLOW_DESTRUCTIVE_TESTS"),
+        ("DATABASE_URL", _DATABASE_URL, "DATABASE_URL is set"),
+    ],
+)
+def test_fresh_database_refuses_before_opening_a_connection(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str | None, refusal: str
+) -> None:
+    def connect(*args: object, **kwargs: object) -> None:
+        pytest.fail("the guard must refuse before any connection")
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+    for part in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"):
+        monkeypatch.setenv(part, "placeholder")
+    monkeypatch.setenv("LMI_ALLOW_DESTRUCTIVE_TESTS", "1")
+    clear_variable(monkeypatch, "DATABASE_URL")
+    if value is None:
+        clear_variable(monkeypatch, name)
+    else:
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(RuntimeError, match=refusal), fresh_database(seeded=True):
+        pass
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "postgres_host",
+        "Postgres_Port",
+        "postgres_user",
+        "POSTGRES_password",
+        "postgres_db",
+        "PGHOSTADDR",
+        "PGSERVICE",
+        "PGSERVICEFILE",
+    ],
+)
+def test_fresh_database_refuses_a_variable_that_redirects_the_target(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    def connect(*args: object, **kwargs: object) -> None:
+        pytest.fail("the guard must refuse before any connection")
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+    for part in POSTGRES_ENVIRONMENT_VARIABLES:
+        monkeypatch.setenv(part, "5432" if part == "POSTGRES_PORT" else "throwaway")
+    monkeypatch.setenv("LMI_ALLOW_DESTRUCTIVE_TESTS", "1")
+    clear_variable(monkeypatch, "DATABASE_URL")
+    monkeypatch.setenv(name, "sentinel_db")
+
+    with pytest.raises(RuntimeError) as refused, fresh_database(seeded=False):
+        pass
+
+    assert name in str(refused.value)
+    assert "sentinel_db" not in str(refused.value)
+
+
 def test_require_disposable_database_accepts_a_throwaway_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An explicit opt-in with no ``DATABASE_URL`` is accepted."""
     monkeypatch.setenv("LMI_ALLOW_DESTRUCTIVE_TESTS", "1")
     clear_variable(monkeypatch, "DATABASE_URL")
+    for name in LIBPQ_REDIRECT_VARIABLES:
+        clear_variable(monkeypatch, name)
 
     require_disposable_database()
 

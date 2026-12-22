@@ -2,11 +2,11 @@
 
 These tests need a live PostgreSQL and are opt-in, exactly like the core schema
 tests: ``make test`` selects ``-m "not integration"`` and skips this module, and
-``make test-integration`` starts a throwaway ``lmi-test-db`` and runs
+``make test-integration`` starts a throwaway database and runs
 ``pytest -m integration`` against it. The ``migrated_engine`` fixture of
-``conftest.py`` drops and recreates the ``public`` schema, so it refuses a
-database that is not explicitly disposable and fails instead of skipping when the
-``POSTGRES_*`` variables are unset.
+``conftest.py`` drops the configured database and copies it from a migrated and
+seeded template, so it refuses a database that is not explicitly disposable and
+fails instead of skipping when the ``POSTGRES_*`` variables are unset.
 
 The plan objects come from the pure merge layer, so the assertions here are about
 the database alone: how many rows one plan writes, which columns an update

@@ -4,7 +4,7 @@ Every row in this module is synthetic: the club names are invented, the
 scorelines are hand-built and the season code does not exist in the real
 loader. The fixture is self-contained for the same reason as
 ``test_live_guards_integration.py``: this package has no shared ``conftest.py``,
-and the suite drops the schema it connects to.
+and the suite drops the database it connects to.
 
 The tests observe the public service behaviour: what a request returns, what a
 claim does to an abandoned row, which match data the engine is allowed to see,
@@ -12,20 +12,16 @@ and what the successful or failed run stores.
 """
 
 import datetime
-import os
 import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import alembic.command
 import pytest
-from lmi_core.config import Settings
 from lmi_core.db import models as db_models
-from lmi_core.db.alembic_support import alembic_config
 from lmi_core.db.models import Match, Season, SimulationRun, SimulationTeamResult, Team
-from lmi_core.db.session import make_engine, session_factory
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.session import session_factory
+from lmi_core.db.testing import fresh_database
 from lmi_core.simulation import service as simulation_service
 from lmi_core.simulation.engine import Qualification, simulate_season
 from lmi_core.standings import MatchResult, compute_standings
@@ -34,15 +30,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 pytestmark = pytest.mark.integration
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 SEASON_CODE = "2099-00"
 """A season code that cannot collide with a real loader season."""
@@ -123,41 +110,9 @@ class MatchSpec:
 
 @pytest.fixture
 def database() -> Iterator[Database]:
-    """Yield a database migrated to ``head`` with an empty ``public`` schema.
-
-    Every test starts from ``DROP SCHEMA public CASCADE`` plus ``CREATE SCHEMA
-    public`` and then upgrades to ``head``, so the tests do not depend on each
-    other or on their order.
-
-    Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one of
-            the ``POSTGRES_*`` variables is missing. The message names the
-            variable to set and never a value.
-    """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
-    engine = make_engine(settings)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
-            connection.execute(text("CREATE SCHEMA public"))
-        alembic.command.upgrade(alembic_config(settings), "head")
-        yield Database(engine=engine, sessions=session_factory(engine))
-    finally:
-        engine.dispose()
+    """Yield a fresh database migrated to ``head`` and not seeded."""
+    with fresh_database(seeded=False) as fresh:
+        yield Database(engine=fresh.engine, sessions=session_factory(fresh.engine))
 
 
 def _create_season(sessions: sessionmaker[Session]) -> int:

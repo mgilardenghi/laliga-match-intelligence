@@ -7,7 +7,7 @@ others live in the module of the command they cover. Every command that needs
 configuration runs with the ``POSTGRES_*`` variables removed, so the
 configuration error is the one a fresh shell sees.
 
-One test points the configuration at a closed port: ``ingest`` checks the database
+One test points the configuration at a server that does not exist: ``ingest`` checks the database
 once before the first job, so an unreachable server is one line on stderr and exit
 code 1 instead of a traceback per job, and no file is downloaded.
 
@@ -114,18 +114,21 @@ def unconfigured(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 _UNREACHABLE_DATABASE = {
-    "POSTGRES_HOST": "127.0.0.1",
+    "POSTGRES_HOST": "/nonexistent/lmi-test-socket",
     "POSTGRES_PORT": "1",
     "POSTGRES_USER": "placeholder",
     "POSTGRES_PASSWORD": "placeholder",
     "POSTGRES_DB": "placeholder",
 }
-"""Settings that point at a port nothing listens on, so a connection fails at once."""
+"""A Unix socket directory that does not exist, so a connection fails at once.
+
+Not a closed TCP port: WSL with mirrored networking never refuses an IPv4 loopback connect.
+"""
 
 
 @pytest.fixture
 def unreachable_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Point the database settings at a closed port for the duration of one test."""
+    """Point the database settings at a missing server for the duration of one test."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
     for name, value in _UNREACHABLE_DATABASE.items():
         monkeypatch.setenv(name, value)

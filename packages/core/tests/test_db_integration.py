@@ -2,28 +2,29 @@
 
 These tests need a live PostgreSQL and are opt-in. ``make test`` and the unit
 step in CI select ``-m "not integration"``, which skips every test in this
-module; ``make test-integration`` starts a throwaway ``lmi-test-db`` database on
-host port 55432, exports the ``POSTGRES_*`` variables and runs
+module; ``make test-integration`` starts a throwaway database on a free host
+port, exports the ``POSTGRES_*`` variables and runs
 ``pytest -m integration``. CI runs the same selection against its service
 database.
 
-The tests drive the real command ``python -m lmi_core.db migrate`` in a
+The tests of the command drive ``python -m lmi_core.db migrate`` in a
 subprocess, so they cover the migration, the seed and the exit code that gates
 the Compose stack, not only the ORM metadata. They reproduce the evidence of a
-correct deployment: fifteen domain tables plus ``alembic_version``, 22 seasons,
+correct deployment: seventeen domain tables plus ``alembic_version``, 26 seasons,
 one team per distinct canonical name, one alias row per CSV row, a second run
 that inserts nothing, and a conflicting alias remap that fails without
 rewriting anything.
 
-Every test gets an empty ``public`` schema, so the tests are independent of each
+Those tests start from an empty ``public`` schema, and the constraint tests from a
+fresh migrated and seeded copy made by
+:func:`lmi_core.db.testing.fresh_database`, so the tests are independent of each
 other and of their order. Nothing here prints the connection URL or a password:
 an assertion message renders the command output with URL credentials redacted.
 
-The ``empty_database`` fixture first calls
-:func:`lmi_core.db.testing.require_disposable_database` and refuses to run unless
-``LMI_ALLOW_DESTRUCTIVE_TESTS=1`` and ``DATABASE_URL`` is unset, because it drops
-the schema it connects to. ``make test-integration`` and the CI integration step
-set the opt-in for their throwaway database.
+Both fixtures refuse an environment that is not explicitly disposable, because
+they destroy the database they connect to: see
+:func:`lmi_core.db.testing.require_disposable_database`. ``make test-integration``
+and the CI integration step set the opt-in for their throwaway database.
 """
 
 import os
@@ -38,21 +39,12 @@ from lmi_core.config import Settings
 from lmi_core.db.models import Season, Team
 from lmi_core.db.seed import load_alias_rows
 from lmi_core.db.session import make_engine, session_factory
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.testing import disposable_settings, fresh_database
 from sqlalchemy import func, select, table, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.integration
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 DOMAIN_TABLES = frozenset(
     {
@@ -173,26 +165,9 @@ def empty_database() -> Iterator[tuple[Engine, Settings]]:
     public``, so the tests do not depend on each other or on their order.
 
     Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one of
-            the ``POSTGRES_*`` variables is missing. The test is not skipped: an
-            integration run without a database is a configuration error, and the
-            message names the variable to set.
+        RuntimeError: see :func:`lmi_core.db.testing.disposable_settings`.
     """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
+    settings = disposable_settings()
     engine = make_engine(settings)
     try:
         with engine.begin() as connection:
@@ -214,24 +189,21 @@ class Seeded:
 
 
 @pytest.fixture
-def seeded(empty_database: tuple[Engine, Settings]) -> Seeded:
-    """Migrate and seed an empty database, then return ids from the seed."""
-    engine, _settings = empty_database
-    completed = run_migrate()
-    assert completed.returncode == 0, redacted_output(completed)
-
-    factories = session_factory(engine)
-    with factories.begin() as session:
-        season = session.scalars(select(Season).order_by(Season.start_year).limit(1)).one()
-        teams = session.scalars(select(Team).order_by(Team.id).limit(2)).all()
-        if len(teams) != 2:
-            pytest.fail("the seed inserted fewer than two teams")
-        return Seeded(
-            engine=engine,
-            season_id=season.id,
-            home_team_id=teams[0].id,
-            away_team_id=teams[1].id,
-        )
+def seeded() -> Iterator[Seeded]:
+    """Yield a migrated and seeded database, with ids taken from the seed."""
+    with fresh_database(seeded=True) as fresh:
+        with session_factory(fresh.engine).begin() as session:
+            season = session.scalars(select(Season).order_by(Season.start_year).limit(1)).one()
+            teams = session.scalars(select(Team).order_by(Team.id).limit(2)).all()
+            if len(teams) != 2:
+                pytest.fail("the seed inserted fewer than two teams")
+            database = Seeded(
+                engine=fresh.engine,
+                season_id=season.id,
+                home_team_id=teams[0].id,
+                away_team_id=teams[1].id,
+            )
+        yield database
 
 
 def insert_valid_match(seeded: Seeded) -> int:

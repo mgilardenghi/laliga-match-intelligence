@@ -9,34 +9,22 @@ configuration error, not a missing capability.
 
 import datetime
 import decimal
-import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import numpy as np
 import pytest
 from lmi_core.config import Settings
-from lmi_core.db.alembic_support import upgrade_to_head
 from lmi_core.db.models import Match, MatchOdd, Season, Team
-from lmi_core.db.seed import seed
-from lmi_core.db.session import make_engine, session_factory
-from lmi_core.db.testing import require_disposable_database
+from lmi_core.db.session import session_factory
+from lmi_core.db.testing import fresh_database
 from lmi_core.modeling.data import load_match_data
 from lmi_core.modeling.types import MatchData
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 pytestmark = pytest.mark.integration
-
-POSTGRES_ENVIRONMENT_VARIABLES = (
-    "POSTGRES_HOST",
-    "POSTGRES_PORT",
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-)
-"""The variables the fixture requires; a missing one is a hard failure."""
 
 
 @dataclass(frozen=True)
@@ -49,38 +37,9 @@ class Database:
 
 @pytest.fixture
 def database() -> Iterator[Database]:
-    """Yield an engine over an empty schema at the head revision, seeded.
-
-    Raises:
-        pytest.fail: the destructive-test guard refused the environment, or one
-            of the ``POSTGRES_*`` variables is missing. The message names the
-            variable to set and never a value.
-    """
-    try:
-        require_disposable_database()
-    except RuntimeError as refusal:
-        pytest.fail(str(refusal), pytrace=False)
-
-    missing = [name for name in POSTGRES_ENVIRONMENT_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(
-            "the integration tests need a live PostgreSQL: "
-            + ", ".join(missing)
-            + " is not set; run `make test-integration`",
-            pytrace=False,
-        )
-
-    settings = Settings()
-    engine = make_engine(settings)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
-            connection.execute(text("CREATE SCHEMA public"))
-        upgrade_to_head(settings)
-        seed(engine)
-        yield Database(engine=engine, settings=settings)
-    finally:
-        engine.dispose()
+    """Yield a fresh database at the head revision, seeded."""
+    with fresh_database(seeded=True) as fresh:
+        yield Database(engine=fresh.engine, settings=fresh.settings)
 
 
 def season_id(session: Session, start_year: int) -> int:
